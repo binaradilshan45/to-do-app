@@ -134,7 +134,7 @@ pipeline {
                         if (isUnix()) {
                             sh '''
                                 set -euo pipefail
-                                printf '%s' "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                                printf '%s' "$DOCKER_PASS" | tr -d '\r\n' | docker login -u "$DOCKER_USER" --password-stdin
                                 docker push "$BACKEND_IMAGE"
                                 docker push "$BACKEND_IMAGE_LATEST"
                                 docker push "$FRONTEND_IMAGE"
@@ -143,7 +143,7 @@ pipeline {
                         } else {
                             powershell '''
                                 $ErrorActionPreference = 'Continue'
-                                $env:DOCKER_PASS | docker login -u $env:DOCKER_USER --password-stdin
+                                $env:DOCKER_PASS.Trim() | docker login -u $env:DOCKER_USER --password-stdin
                                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                                 docker push $env:BACKEND_IMAGE
                                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
