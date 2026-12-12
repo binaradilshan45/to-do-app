@@ -134,7 +134,11 @@ pipeline {
                         if (isUnix()) {
                             sh '''
                                 set -euo pipefail
-                                printf '%s' "$DOCKER_PASS" | tr -d '\r\n' | docker login -u "$DOCKER_USER" --password-stdin
+                                export DOCKER_CONFIG="$WORKSPACE/.docker-ci"
+                                mkdir -p "$DOCKER_CONFIG"
+                                PASS_CLEAN=$(printf '%s' "$DOCKER_PASS" | tr -d '\r\n')
+                                echo "Logging in to Docker Hub as user '$DOCKER_USER' (secret length: ${#PASS_CLEAN})"
+                                printf '%s' "$PASS_CLEAN" | docker login -u "$DOCKER_USER" --password-stdin
                                 docker push "$BACKEND_IMAGE"
                                 docker push "$BACKEND_IMAGE_LATEST"
                                 docker push "$FRONTEND_IMAGE"
@@ -143,7 +147,11 @@ pipeline {
                         } else {
                             powershell '''
                                 $ErrorActionPreference = 'Continue'
-                                $env:DOCKER_PASS.Trim() | docker login -u $env:DOCKER_USER --password-stdin
+                                $env:DOCKER_CONFIG = Join-Path $env:WORKSPACE '.docker-ci'
+                                New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
+                                $cleanPass = $env:DOCKER_PASS.Trim()
+                                Write-Output "Logging in to Docker Hub as user '$($env:DOCKER_USER)' (secret length: $($cleanPass.Length))"
+                                $cleanPass | docker login -u $env:DOCKER_USER --password-stdin
                                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                                 docker push $env:BACKEND_IMAGE
                                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -248,13 +256,12 @@ pipeline {
             script {
                 if (isUnix()) {
                     sh '''
-                        docker logout || true
-                        rm -rf backend/.venv
+                        rm -rf "$WORKSPACE/.docker-ci" backend/.venv
                         docker image prune -f || true
                     '''
                 } else {
                     bat '''
-                        docker logout || exit /b 0
+                        if exist "%WORKSPACE%\\.docker-ci" rmdir /s /q "%WORKSPACE%\\.docker-ci"
                         if exist backend\\.venv rmdir /s /q backend\\.venv
                         docker image prune -f || exit /b 0
                     '''
