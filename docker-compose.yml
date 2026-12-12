@@ -1,0 +1,46 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: todo-backend:local
+    container_name: todo-backend
+    environment:
+      - DATABASE_PATH=/data/todos.db
+    ports:
+      - "${BACKEND_PORT:-5000}:5000"
+    volumes:
+      - todo-data:/data
+    networks:
+      todo-net:
+        aliases:
+          - backend-service
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: todo-frontend:local
+    container_name: todo-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - todo-net
+    restart: unless-stopped
+
+volumes:
+  todo-data:
+
+networks:
+  todo-net:
+    driver: bridge
