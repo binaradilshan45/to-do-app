@@ -10,9 +10,19 @@ pipeline {
 
     parameters {
         string(
+            name: 'DOCKERHUB_USERNAME',
+            defaultValue: 'binaradilshan45',
+            description: 'Docker Hub username / namespace for pushing images'
+        )
+        string(
+            name: 'DOCKERHUB_CREDENTIALS_ID',
+            defaultValue: 'dockerhub-credentials',
+            description: 'Jenkins Username-with-Password credentials ID for Docker Hub (use a Personal Access Token as password)'
+        )
+        string(
             name: 'KIND_CLUSTER_NAME',
             defaultValue: 'todo-cluster',
-            description: 'Name of the local kind Kubernetes cluster'
+            description: 'Name of the target kind Kubernetes cluster'
         )
         string(
             name: 'APP_URL',
@@ -22,10 +32,15 @@ pipeline {
     }
 
     environment {
-        K8S_NAMESPACE  = 'todo-app'
-        K8S_CONTEXT    = "kind-${params.KIND_CLUSTER_NAME}"
-        BACKEND_IMAGE  = "todo-backend:${env.BUILD_NUMBER}"
-        FRONTEND_IMAGE = "todo-frontend:${env.BUILD_NUMBER}"
+        K8S_NAMESPACE         = 'todo-app'
+        K8S_CONTEXT           = "kind-${params.KIND_CLUSTER_NAME}"
+        BACKEND_REPO          = "${params.DOCKERHUB_USERNAME}/todo-backend"
+        FRONTEND_REPO         = "${params.DOCKERHUB_USERNAME}/todo-frontend"
+        IMAGE_TAG             = "${env.BUILD_NUMBER}"
+        BACKEND_IMAGE         = "${params.DOCKERHUB_USERNAME}/todo-backend:${env.BUILD_NUMBER}"
+        BACKEND_IMAGE_LATEST  = "${params.DOCKERHUB_USERNAME}/todo-backend:latest"
+        FRONTEND_IMAGE        = "${params.DOCKERHUB_USERNAME}/todo-frontend:${env.BUILD_NUMBER}"
+        FRONTEND_IMAGE_LATEST = "${params.DOCKERHUB_USERNAME}/todo-frontend:latest"
     }
 
     stages {
@@ -90,33 +105,55 @@ pipeline {
                     if (isUnix()) {
                         sh """
                             set -euo pipefail
-                            docker build -t ${env.BACKEND_IMAGE} ./backend
-                            docker build -t ${env.FRONTEND_IMAGE} ./frontend
+                            docker build -t ${env.BACKEND_IMAGE} -t ${env.BACKEND_IMAGE_LATEST} ./backend
+                            docker build -t ${env.FRONTEND_IMAGE} -t ${env.FRONTEND_IMAGE_LATEST} ./frontend
                         """
                     } else {
                         bat """
-                            docker build -t ${env.BACKEND_IMAGE} ./backend
+                            docker build -t ${env.BACKEND_IMAGE} -t ${env.BACKEND_IMAGE_LATEST} ./backend
                             if errorlevel 1 exit /b 1
-                            docker build -t ${env.FRONTEND_IMAGE} ./frontend
+                            docker build -t ${env.FRONTEND_IMAGE} -t ${env.FRONTEND_IMAGE_LATEST} ./frontend
                         """
                     }
                 }
             }
         }
 
-        stage('Load to kind') {
+        stage('Push to Docker Hub') {
             steps {
-                echo "Loading images into kind cluster '${params.KIND_CLUSTER_NAME}'..."
-                script {
-                    if (isUnix()) {
-                        sh """
-                            set -euo pipefail
-                            kind load docker-image ${env.BACKEND_IMAGE} ${env.FRONTEND_IMAGE} --name ${params.KIND_CLUSTER_NAME}
-                        """
-                    } else {
-                        bat """
-                            kind load docker-image ${env.BACKEND_IMAGE} ${env.FRONTEND_IMAGE} --name ${params.KIND_CLUSTER_NAME}
-                        """
+                echo "Pushing ${env.BACKEND_IMAGE} and ${env.FRONTEND_IMAGE} (plus :latest) to Docker Hub..."
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: params.DOCKERHUB_CREDENTIALS_ID,
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    script {
+                        if (isUnix()) {
+                            sh '''
+                                set -euo pipefail
+                                printf '%s' "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                                docker push "$BACKEND_IMAGE"
+                                docker push "$BACKEND_IMAGE_LATEST"
+                                docker push "$FRONTEND_IMAGE"
+                                docker push "$FRONTEND_IMAGE_LATEST"
+                            '''
+                        } else {
+                            powershell '''
+                                $ErrorActionPreference = 'Stop'
+                                $env:DOCKER_PASS | docker login -u $env:DOCKER_USER --password-stdin
+                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                                docker push $env:BACKEND_IMAGE
+                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                                docker push $env:BACKEND_IMAGE_LATEST
+                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                                docker push $env:FRONTEND_IMAGE
+                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                                docker push $env:FRONTEND_IMAGE_LATEST
+                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                            '''
+                        }
                     }
                 }
             }
@@ -206,15 +243,17 @@ pipeline {
 
     post {
         always {
-            echo 'Running post-build cleanup...'
+            echo 'Running post-build cleanup and logging out of Docker Hub...'
             script {
                 if (isUnix()) {
                     sh '''
+                        docker logout || true
                         rm -rf backend/.venv
                         docker image prune -f || true
                     '''
                 } else {
                     bat '''
+                        docker logout || exit /b 0
                         if exist backend\\.venv rmdir /s /q backend\\.venv
                         docker image prune -f || exit /b 0
                     '''
@@ -224,9 +263,11 @@ pipeline {
         success {
             echo "================================================================="
             echo "BUILD #${env.BUILD_NUMBER} SUCCEEDED"
-            echo "Deployed images: ${env.BACKEND_IMAGE}, ${env.FRONTEND_IMAGE}"
-            echo "Namespace:       ${env.K8S_NAMESPACE} (context: ${env.K8S_CONTEXT})"
-            echo "Live App URL:    ${params.APP_URL}"
+            echo "Pushed & Deployed:"
+            echo "  - ${env.BACKEND_IMAGE} (+ :latest)"
+            echo "  - ${env.FRONTEND_IMAGE} (+ :latest)"
+            echo "Namespace:    ${env.K8S_NAMESPACE} (context: ${env.K8S_CONTEXT})"
+            echo "Live App URL: ${params.APP_URL}"
             echo "================================================================="
         }
         failure {

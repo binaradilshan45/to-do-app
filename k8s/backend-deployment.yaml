@@ -24,8 +24,8 @@ spec:
         fsGroup: 10001
       containers:
         - name: backend
-          image: todo-backend:local
-          imagePullPolicy: Never
+          image: binaradilshan45/todo-backend:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 5000

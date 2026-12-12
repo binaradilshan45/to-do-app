@@ -128,15 +128,19 @@ docker compose down
 kind create cluster --name todo-cluster --config k8s/kind-config.yaml
 ```
 
-### 2. Build and Load Images into `kind`
+### 2. Build and Push Images to Docker Hub
 
 ```bash
-docker build -t todo-backend:local ./backend
-docker build -t todo-frontend:local ./frontend
-kind load docker-image todo-backend:local todo-frontend:local --name todo-cluster
+docker login
+docker build -t binaradilshan45/todo-backend:latest ./backend
+docker build -t binaradilshan45/todo-frontend:latest ./frontend
+docker push binaradilshan45/todo-backend:latest
+docker push binaradilshan45/todo-frontend:latest
 ```
 
 ### 3. Apply Manifests and Verify
+
+Kubernetes pulls `binaradilshan45/todo-backend` and `binaradilshan45/todo-frontend` directly from Docker Hub (`imagePullPolicy: IfNotPresent`), matching production EKS/GKE/AKS workflows:
 
 ```bash
 kubectl --context kind-todo-cluster apply -f k8s/namespace.yaml
@@ -157,30 +161,42 @@ Open `http://localhost:8081` in your browser to use the app.
 
 ---
 
-## Running Jenkins Locally with Docker & `kind`
+## Running Jenkins Locally with Docker Hub & `kind`
 
 The root `Jenkinsfile` runs all 7 stages automatically on either a **native Jenkins controller** (Windows/macOS/Linux) or a **containerized Jenkins controller**:
 
 1. **Checkout** — Pulls source code from Git
 2. **Backend Test** — Creates a Python venv, installs requirements, and runs `pytest`
 3. **Frontend Build** — Runs `npm ci` and `npm run build`
-4. **Docker Build** — Builds `todo-backend:${BUILD_NUMBER}` and `todo-frontend:${BUILD_NUMBER}`
-5. **Load to kind** — Loads both build-tagged images into `todo-cluster`
-6. **Deploy to Kubernetes** — Applies manifests with `kubectl set image --local` and waits for `kubectl rollout status`
+4. **Docker Build** — Builds `binaradilshan45/todo-backend:${BUILD_NUMBER}` (+ `:latest`) and `binaradilshan45/todo-frontend:${BUILD_NUMBER}` (+ `:latest`)
+5. **Push to Docker Hub** — Authenticates via Jenkins `dockerhub-credentials` (`--password-stdin`) and pushes both build-numbered and `:latest` tags
+6. **Deploy to Kubernetes** — Updates deployments via `kubectl set image --local` to the immutable `:${BUILD_NUMBER}` Docker Hub tags and waits for `kubectl rollout status`
 7. **Smoke Test** — Verifies `/api/health` returns HTTP `200`
+
+### Prerequisite: Add Docker Hub Credentials in Jenkins
+
+1. On Docker Hub, create a **Personal Access Token (PAT)** with Read & Write permissions (**Account Settings → Personal access tokens**).
+2. In Jenkins, go to **Manage Jenkins → Credentials → System → Global credentials → Add Credentials**:
+   - **Kind:** `Username with password`
+   - **Username:** `binaradilshan45`
+   - **Password:** *(paste your Docker Hub PAT)*
+   - **ID:** `dockerhub-credentials`
+   - **Description:** `Docker Hub push credentials`
+
+*(If you make your Docker Hub repositories **Private**, also create a Kubernetes `docker-registry` pull secret in the `todo-app` namespace and reference it under `spec.template.spec.imagePullSecrets` in `k8s/backend-deployment.yaml` and `k8s/frontend-deployment.yaml`.)*
 
 ### Option A: Native Jenkins (Recommended on Windows/macOS)
 
 If Jenkins is already running natively on `http://localhost:8080`:
 
-1. Ensure `git`, `python`, `node`/`npm`, `docker`, `kind`, and `kubectl` are on the Jenkins service `PATH`.
+1. Ensure `git`, `python`, `node`/`npm`, `docker`, and `kubectl` are on the Jenkins service `PATH`.
 2. Ensure the Jenkins service user can access the Docker daemon and your kubeconfig (`~/.kube/config`, containing the `kind-todo-cluster` context).
-   - On Windows, if Jenkins runs as `Local System`, copy `%USERPROFILE%\.kube\config` to a readable path and set a global Jenkins environment variable `KUBECONFIG=C:\path\to\kubeconfig`.
-3. In Jenkins, install the **Pipeline** and **Git** plugins, then create a **Pipeline** job:
+   - On Windows, add a global Jenkins environment variable (**Manage Jenkins → System → Global properties → Environment variables**): `KUBECONFIG=C:\Users\<user>\.kube\config`.
+3. In Jenkins, install the **Pipeline**, **Git**, and **Credentials Binding** plugins, then create a **Pipeline** job:
    - **Definition:** `Pipeline script from SCM`
    - **SCM:** `Git` → point to your repository path or remote URL (branch `*/main`)
    - **Script Path:** `Jenkinsfile`
-4. Run **Build with Parameters** using defaults (`KIND_CLUSTER_NAME=todo-cluster`, `APP_URL=http://localhost:8081`).
+4. Run **Build with Parameters** using defaults (`DOCKERHUB_USERNAME=binaradilshan45`, `DOCKERHUB_CREDENTIALS_ID=dockerhub-credentials`, `KIND_CLUSTER_NAME=todo-cluster`, `APP_URL=http://localhost:8081`).
 
 ### Option B: Jenkins in Docker (with Docker Socket + `kind` kubeconfig)
 

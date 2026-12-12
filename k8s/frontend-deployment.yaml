@@ -17,8 +17,8 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: todo-frontend:local
-          imagePullPolicy: Never
+          image: binaradilshan45/todo-frontend:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 80
