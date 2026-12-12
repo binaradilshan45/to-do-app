@@ -169,7 +169,7 @@ The root `Jenkinsfile` runs all 7 stages automatically on either a **native Jenk
 2. **Backend Test** — Creates a Python venv, installs requirements, and runs `pytest`
 3. **Frontend Build** — Runs `npm ci` and `npm run build`
 4. **Docker Build** — Builds `binaradilshan45/todo-backend:${BUILD_NUMBER}` (+ `:latest`) and `binaradilshan45/todo-frontend:${BUILD_NUMBER}` (+ `:latest`)
-5. **Push to Docker Hub** — Authenticates via Jenkins Secret text credential (`binaradilshan45-dockerhubpassword`, `--password-stdin`) and pushes both build-numbered and `:latest` tags
+5. **Push to Docker Hub** — Authenticates via Jenkins Secret text credential (`dockerhub-pat`, `--password-stdin`) and pushes both build-numbered and `:latest` tags
 6. **Deploy to Kubernetes** — Updates deployments via `kubectl set image --local` to the immutable `:${BUILD_NUMBER}` Docker Hub tags and waits for `kubectl rollout status`
 7. **Smoke Test** — Verifies `/api/health` returns HTTP `200`
 
@@ -179,7 +179,7 @@ The root `Jenkinsfile` runs all 7 stages automatically on either a **native Jenk
 2. In Jenkins, go to **Manage Jenkins → Credentials → System → Global credentials → Add Credentials**:
    - **Kind:** `Secret text`
    - **Secret:** *(paste your Docker Hub password or PAT)*
-   - **ID:** `binaradilshan45-dockerhubpassword`
+   - **ID:** `dockerhub-pat`
    - **Description:** `Docker Hub push token`
 
 *(If you make your Docker Hub repositories **Private**, also create a Kubernetes `docker-registry` pull secret in the `todo-app` namespace and reference it under `spec.template.spec.imagePullSecrets` in `k8s/backend-deployment.yaml` and `k8s/frontend-deployment.yaml`.)*
@@ -195,7 +195,7 @@ If Jenkins is already running natively on `http://localhost:8080`:
    - **Definition:** `Pipeline script from SCM`
    - **SCM:** `Git` → point to your repository path or remote URL (branch `*/main`)
    - **Script Path:** `Jenkinsfile`
-4. Run **Build with Parameters** using defaults (`DOCKERHUB_USERNAME=binaradilshan45`, `DOCKERHUB_CREDENTIALS_ID=binaradilshan45-dockerhubpassword`, `KIND_CLUSTER_NAME=todo-cluster`, `APP_URL=http://localhost:8081`).
+4. Run **Build with Parameters** using defaults (`DOCKERHUB_USERNAME=binaradilshan45`, `DOCKERHUB_CREDENTIALS_ID=dockerhub-pat`, `KIND_CLUSTER_NAME=todo-cluster`, `APP_URL=http://localhost:8081`).
 
 ### Option B: Jenkins in Docker (with Docker Socket + `kind` kubeconfig)
 

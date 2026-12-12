@@ -16,7 +16,7 @@ pipeline {
         )
         string(
             name: 'DOCKERHUB_CREDENTIALS_ID',
-            defaultValue: 'binaradilshan45-dockerhubpassword',
+            defaultValue: 'dockerhub-pat',
             description: 'Jenkins Secret text credentials ID holding your Docker Hub password or Personal Access Token'
         )
         string(
@@ -126,7 +126,7 @@ pipeline {
                 echo "Pushing ${env.BACKEND_IMAGE} and ${env.FRONTEND_IMAGE} (plus :latest) to Docker Hub..."
                 withCredentials([
                     string(
-                        credentialsId: (params.DOCKERHUB_CREDENTIALS_ID ?: 'binaradilshan45-dockerhubpassword'),
+                        credentialsId: (params.DOCKERHUB_CREDENTIALS_ID ?: 'dockerhub-pat'),
                         variable: 'DOCKER_PASS'
                     )
                 ]) {
