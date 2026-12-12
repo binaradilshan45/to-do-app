@@ -16,8 +16,8 @@ pipeline {
         )
         string(
             name: 'DOCKERHUB_CREDENTIALS_ID',
-            defaultValue: 'dockerhub-credentials',
-            description: 'Jenkins Username-with-Password credentials ID for Docker Hub (use a Personal Access Token as password)'
+            defaultValue: 'binaradilshan45-dockerhubpassword',
+            description: 'Jenkins Secret text credentials ID holding your Docker Hub password or Personal Access Token'
         )
         string(
             name: 'KIND_CLUSTER_NAME',
@@ -33,14 +33,16 @@ pipeline {
 
     environment {
         K8S_NAMESPACE         = 'todo-app'
-        K8S_CONTEXT           = "kind-${params.KIND_CLUSTER_NAME}"
-        BACKEND_REPO          = "${params.DOCKERHUB_USERNAME}/todo-backend"
-        FRONTEND_REPO         = "${params.DOCKERHUB_USERNAME}/todo-frontend"
+        K8S_CONTEXT           = "kind-${params.KIND_CLUSTER_NAME ?: 'todo-cluster'}"
+        DOCKER_USER           = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}"
+        BACKEND_REPO          = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}/todo-backend"
+        FRONTEND_REPO         = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}/todo-frontend"
         IMAGE_TAG             = "${env.BUILD_NUMBER}"
-        BACKEND_IMAGE         = "${params.DOCKERHUB_USERNAME}/todo-backend:${env.BUILD_NUMBER}"
-        BACKEND_IMAGE_LATEST  = "${params.DOCKERHUB_USERNAME}/todo-backend:latest"
-        FRONTEND_IMAGE        = "${params.DOCKERHUB_USERNAME}/todo-frontend:${env.BUILD_NUMBER}"
-        FRONTEND_IMAGE_LATEST = "${params.DOCKERHUB_USERNAME}/todo-frontend:latest"
+        BACKEND_IMAGE         = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}/todo-backend:${env.BUILD_NUMBER}"
+        BACKEND_IMAGE_LATEST  = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}/todo-backend:latest"
+        FRONTEND_IMAGE        = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}/todo-frontend:${env.BUILD_NUMBER}"
+        FRONTEND_IMAGE_LATEST = "${params.DOCKERHUB_USERNAME ?: 'binaradilshan45'}/todo-frontend:latest"
+        SMOKE_TEST_URL        = "${params.APP_URL ?: 'http://localhost:8081'}"
     }
 
     stages {
@@ -123,10 +125,9 @@ pipeline {
             steps {
                 echo "Pushing ${env.BACKEND_IMAGE} and ${env.FRONTEND_IMAGE} (plus :latest) to Docker Hub..."
                 withCredentials([
-                    usernamePassword(
-                        credentialsId: params.DOCKERHUB_CREDENTIALS_ID,
-                        usernameVariable: 'DOCKER_USER',
-                        passwordVariable: 'DOCKER_PASS'
+                    string(
+                        credentialsId: (params.DOCKERHUB_CREDENTIALS_ID ?: 'binaradilshan45-dockerhubpassword'),
+                        variable: 'DOCKER_PASS'
                     )
                 ]) {
                     script {
@@ -141,7 +142,7 @@ pipeline {
                             '''
                         } else {
                             powershell '''
-                                $ErrorActionPreference = 'Stop'
+                                $ErrorActionPreference = 'Continue'
                                 $env:DOCKER_PASS | docker login -u $env:DOCKER_USER --password-stdin
                                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                                 docker push $env:BACKEND_IMAGE
@@ -197,12 +198,12 @@ pipeline {
 
         stage('Smoke Test') {
             steps {
-                echo "Verifying live health endpoint at ${params.APP_URL}/api/health..."
+                echo "Verifying live health endpoint at ${env.SMOKE_TEST_URL}/api/health..."
                 script {
                     if (isUnix()) {
                         sh """
                             set -euo pipefail
-                            HEALTH_URL="${params.APP_URL}/api/health"
+                            HEALTH_URL="${env.SMOKE_TEST_URL}/api/health"
                             for i in 1 2 3 4 5 6 7 8 9 10; do
                                 HTTP_CODE=\$(curl -s -o /tmp/health_resp.json -w "%{http_code}" "\$HEALTH_URL" || true)
                                 if [ "\$HTTP_CODE" = "200" ]; then
@@ -219,7 +220,7 @@ pipeline {
                     } else {
                         powershell """
                             \$ErrorActionPreference = 'Stop'
-                            \$healthUrl = "${params.APP_URL}/api/health"
+                            \$healthUrl = "${env.SMOKE_TEST_URL}/api/health"
                             for (\$i = 1; \$i -le 10; \$i++) {
                                 try {
                                     \$resp = Invoke-WebRequest -Uri \$healthUrl -UseBasicParsing -TimeoutSec 5
@@ -267,7 +268,7 @@ pipeline {
             echo "  - ${env.BACKEND_IMAGE} (+ :latest)"
             echo "  - ${env.FRONTEND_IMAGE} (+ :latest)"
             echo "Namespace:    ${env.K8S_NAMESPACE} (context: ${env.K8S_CONTEXT})"
-            echo "Live App URL: ${params.APP_URL}"
+            echo "Live App URL: ${env.SMOKE_TEST_URL}"
             echo "================================================================="
         }
         failure {
