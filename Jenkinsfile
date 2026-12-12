@@ -123,14 +123,15 @@ pipeline {
 
         stage('Push to Docker Hub') {
             steps {
-                echo "Pushing ${env.BACKEND_IMAGE} and ${env.FRONTEND_IMAGE} (plus :latest) to Docker Hub..."
-                withCredentials([
-                    string(
-                        credentialsId: (params.DOCKERHUB_CREDENTIALS_ID ?: 'dockerhub-pat'),
-                        variable: 'DOCKER_PASS'
-                    )
-                ]) {
-                    script {
+                script {
+                    def credsId = params.DOCKERHUB_CREDENTIALS_ID ?: 'dockerhub-pat'
+                    echo "Pushing ${env.BACKEND_IMAGE} and ${env.FRONTEND_IMAGE} (plus :latest) to Docker Hub using credential '${credsId}'..."
+                    withCredentials([
+                        string(
+                            credentialsId: credsId,
+                            variable: 'DOCKER_PASS'
+                        )
+                    ]) {
                         if (isUnix()) {
                             sh '''
                                 set -euo pipefail
@@ -145,23 +146,19 @@ pipeline {
                                 docker push "$FRONTEND_IMAGE_LATEST"
                             '''
                         } else {
-                            powershell '''
-                                $ErrorActionPreference = 'Continue'
-                                $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-                                $env:DOCKER_CONFIG = Join-Path $env:WORKSPACE '.docker-ci'
-                                New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
-                                $cleanPass = $env:DOCKER_PASS.Trim()
-                                Write-Output "Logging in to Docker Hub as user '$($env:DOCKER_USER)' (secret length: $($cleanPass.Length))"
-                                $cleanPass | docker login -u $env:DOCKER_USER --password-stdin
-                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                                docker push $env:BACKEND_IMAGE
-                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                                docker push $env:BACKEND_IMAGE_LATEST
-                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                                docker push $env:FRONTEND_IMAGE
-                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                                docker push $env:FRONTEND_IMAGE_LATEST
-                                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                            bat '''
+                                set "DOCKER_CONFIG=%WORKSPACE%\\.docker-ci"
+                                if not exist "%DOCKER_CONFIG%" mkdir "%DOCKER_CONFIG%"
+                                python -c "import os, subprocess, sys; u=os.environ['DOCKER_USER'].strip(); p=os.environ['DOCKER_PASS'].strip(); print('Logging in as', u, 'len=', len(p), 'is_pat=', p.startswith('dckr_pat_')); r=subprocess.run(['docker', 'login', '-u', u, '--password-stdin'], input=p.encode('utf-8')); sys.exit(r.returncode)"
+                                if errorlevel 1 exit /b 1
+                                docker push %BACKEND_IMAGE%
+                                if errorlevel 1 exit /b 1
+                                docker push %BACKEND_IMAGE_LATEST%
+                                if errorlevel 1 exit /b 1
+                                docker push %FRONTEND_IMAGE%
+                                if errorlevel 1 exit /b 1
+                                docker push %FRONTEND_IMAGE_LATEST%
+                                if errorlevel 1 exit /b 1
                             '''
                         }
                     }
