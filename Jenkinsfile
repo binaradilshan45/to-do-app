@@ -147,6 +147,7 @@ pipeline {
                         } else {
                             powershell '''
                                 $ErrorActionPreference = 'Continue'
+                                $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
                                 $env:DOCKER_CONFIG = Join-Path $env:WORKSPACE '.docker-ci'
                                 New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
                                 $cleanPass = $env:DOCKER_PASS.Trim()
